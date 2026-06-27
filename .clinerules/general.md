@@ -158,6 +158,35 @@ const isGenerating = explanationInfo.status === "generating" && !wasCancelled
 
 **Backend side:** When streaming is cancelled, clean up properly (close tabs, clear comments, etc.) by checking `taskState.abort` after the streaming function returns.
 
+## API Request Logging: `api_req_started` message
+
+Each API call to an LLM generates `say:"api_req_started"` ClineMessages with a
+`ClineApiReqInfo` JSON payload in `message.text`. Fields: `request` (summary),
+`tokensIn`, `tokensOut`, `cacheWrites`, `cacheReads`, `cost`, `cancelReason`,
+`streamingFailedMessage`, `retryStatus`.
+
+**Data flow (SDK path):**
+1. `iteration_start` AgentEvent → `message-translator.ts` emits initial `api_req_started` with `request: undefined`
+2. Agent runtime's `beforeModel` plugin hook fires with `AgentBeforeModelContext.request` (has `systemPrompt`, `messages`, `tools`)
+3. Hook captures a summary and calls `MessageTranslatorState.setPendingRequestSummary(summary)`
+4. `usage` AgentEvent → `message-translator.ts` emits a new `api_req_started` with token counts AND the captured request summary
+
+**Wiring files (to add/change the request summary):**
+- `message-translator.ts` — `MessageTranslatorState` stores `pendingRequestSummary`, consumed in the `usage` handler
+- `sdk-session-config-builder.ts` — `beforeModel` hook captures `ctx.request` and calls `setPendingRequestSummary()`
+- `SdkController.ts` — passes `messageTranslatorState` into the builder options
+
+The `request` field is displayed in the webview's `RequestStartRow` component
+and persisted in task history. Unlike the classic code path (which stored
+`<task>${prompt}</task>`), the SDK path stores a summary string like
+`messages: 12 | systemPrompt: 4,210 chars | user: <first 300 chars> | model: claude-3.5`.
+
+**CLI path** — different from VSCode, uses `AgentEvent` directly (not `ClineMessage`):
+1. `beforeModel` hook in `apps/cli/src/runtime/interactive/session-runtime.ts` (`withInteractiveApprovalPolicyHook`) captures the request summary
+2. Written to a module-level variable via `apps/cli/src/utils/request-summary.ts`
+3. Hook then delegates to `hooks?.beforeModel?.(ctx)` from upstream
+4. `usage` event handler in `apps/cli/src/utils/events.ts` consumes it and displays in terminal: `⎿  api in: 1,234 | out: 567 | cache: 89 | cost: $0.0012 | messages: 12 | ...`
+
 ## Debug Harness: clear inherited VSCode/Electron env vars before launching
 
 The debug harness (`apps/vscode/src/dev/debug-harness/server.ts`) launches a child

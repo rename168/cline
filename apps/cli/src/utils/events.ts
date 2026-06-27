@@ -8,6 +8,7 @@ import {
 	writeErr,
 } from "./output";
 import type { Config } from "./types";
+import { consumePendingRequestSummary } from "./request-summary";
 
 // =============================================================================
 // Inline stream state
@@ -159,6 +160,26 @@ export function handleEvent(event: AgentEvent, config: Config): void {
 			}
 			break;
 
+		case "usage": {
+			closeInlineStreamIfNeeded();
+			// Show the model request summary captured from beforeModel hook
+			const requestSummary = consumePendingRequestSummary();
+			const parts = [
+				`in: ${event.inputTokens.toLocaleString()}`,
+				`out: ${event.outputTokens.toLocaleString()}`,
+				event.cacheReadTokens
+					? `cache: ${event.cacheReadTokens.toLocaleString()}`
+					: "",
+				event.cost != null
+					? `cost: ${event.cost.toFixed(4)}`
+					: "",
+				requestSummary ?? "",
+			]
+				.filter(Boolean)
+				.join(" | ");
+			write(`${c.dim}⎿  api${c.reset} ${parts}\n`);
+			break;
+		}
 		case "done": {
 			closeInlineStreamIfNeeded();
 			if (config.verbose) {

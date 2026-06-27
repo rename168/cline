@@ -258,6 +258,7 @@ export class Controller {
 		this.sessionConfigBuilder = new SdkSessionConfigBuilder({
 			stateManager: this.stateManager,
 			emitHookMessage: (msg) => this.messages.emitHookMessage(msg),
+			messageTranslatorState: this.messageTranslatorState,
 			onSwitchToActMode: () => {
 				this.mode.queueSwitchToActMode()
 			},

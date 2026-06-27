@@ -24,6 +24,7 @@ describe("SdkSessionConfigBuilder", () => {
 			stateManager: stateManager as never,
 			emitHookMessage: vi.fn(),
 			onSwitchToActMode,
+			messageTranslatorState: { setPendingRequestSummary: vi.fn() } as never,
 		})
 
 		mocks.buildSessionConfig.mockResolvedValueOnce({
@@ -60,6 +61,7 @@ describe("SdkSessionConfigBuilder", () => {
 			emitHookMessage: vi.fn(),
 			onSwitchToActMode: vi.fn(),
 			shouldStopAfterModeSwitch: () => true,
+			messageTranslatorState: { setPendingRequestSummary: vi.fn() } as never,
 		})
 
 		const config = await builder.build({ cwd: "/workspace", mode: "act" })
@@ -80,6 +82,7 @@ describe("SdkSessionConfigBuilder", () => {
 			emitHookMessage: vi.fn(),
 			onSwitchToActMode: vi.fn(),
 			onConsecutiveMistakeLimitReached,
+			messageTranslatorState: { setPendingRequestSummary: vi.fn() } as never,
 		})
 
 		const config = await builder.build({ cwd: "/workspace", mode: "act" })

@@ -127,6 +127,12 @@ export class MessageTranslatorState {
 	/** Tool calls rejected by the user; they should not render as red tool failures. */
 	private deniedToolApprovalsByCallId = new Map<string, { toolName: string; reason: string }>()
 	/**
+	 * Summary of the model request (system prompt + messages) captured from the
+	 * beforeModel hook, carried through to the next usage event so the
+	 * api_req_started message includes request metadata for the webview / logs.
+	 */
+	private pendingRequestSummary: string | undefined
+	/**
 	 * Process-wide id/seq/epoch authority. Shared with the interaction coordinator and history
 	 * rendering so that message ids never collide across generators. See message-id-minter.ts.
 	 */
@@ -237,6 +243,21 @@ export class MessageTranslatorState {
 
 	isSuppressedToolApprovalDenial(value: unknown): boolean {
 		return isDeniedToolApprovalMistake(value, this.deniedToolApprovalsByCallId.values())
+	}
+
+	/**
+	 * Store a summary of the model request (captured from beforeModel hook)
+	 * so the next usage event can include it in the api_req_started message.
+	 */
+	setPendingRequestSummary(summary: string): void {
+		this.pendingRequestSummary = summary
+	}
+
+	/** Consume and clear the pending request summary. Returns undefined if none. */
+	consumePendingRequestSummary(): string | undefined {
+		const summary = this.pendingRequestSummary
+		this.pendingRequestSummary = undefined
+		return summary
 	}
 
 	/** Reuse and remove a previously-approved prompt row for the matching tool event. */
@@ -406,6 +427,7 @@ export class MessageTranslatorState {
 		this.clearApprovedToolMessageTs()
 		this.deniedToolApprovalsByCallId.clear()
 		this.clearSpawnAgents()
+		this.pendingRequestSummary = undefined
 	}
 
 	/**
@@ -1385,6 +1407,9 @@ function translateAgentEvent(event: AgentEvent, state: MessageTranslatorState): 
 			// Usage events carry token counts. The webview reads them from an
 			// api_req_started message's ClineApiReqInfo, so emit a follow-up
 			// api_req_started update carrying the usage data for cost display.
+			// Include the request summary captured from the beforeModel hook
+			// (model, message count, user input preview) so the webview / logs
+			// can show what was sent to the API.
 			const usageEvent = normalizeUsageEvent(event)
 			const apiReqInfo: ClineApiReqInfo = {
 				tokensIn: usageEvent.tokensIn,
@@ -1392,6 +1417,10 @@ function translateAgentEvent(event: AgentEvent, state: MessageTranslatorState): 
 				cacheWrites: usageEvent.cacheWrites,
 				cacheReads: usageEvent.cacheReads,
 				cost: usageEvent.totalCost,
+			}
+			const pendingSummary = state.consumePendingRequestSummary()
+			if (pendingSummary) {
+				apiReqInfo.request = pendingSummary
 			}
 			messages.push({
 				ts: state.nextTs(),

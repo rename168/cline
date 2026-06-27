@@ -13,6 +13,7 @@ import {
 	type UserInstructionConfigService,
 } from "@cline/core";
 import type { Message } from "@cline/shared";
+import { setPendingRequestSummary } from "../../utils/request-summary";
 import { createCliCore } from "../../session/session";
 import { submitAndExitInTerminal } from "../../utils/approval";
 import type {
@@ -59,6 +60,32 @@ function withInteractiveApprovalPolicyHook(
 ): AgentHooks {
 	return {
 		...hooks,
+		beforeModel: async (ctx) => {
+			// Capture a summary of the model request so the usage event handler
+			// can display it in the CLI output.
+			const request = ctx.request;
+			const lastUserMsg = [...request.messages]
+				.reverse()
+				.find((m) => m.role === "user");
+			const userTextPreview = lastUserMsg
+				? textContentFromParts(lastUserMsg.content).slice(0, 300)
+				: "";
+			const modelId =
+				(request.options as Record<string, unknown>)?.metadata
+					? ((request.options as Record<string, unknown>).metadata as Record<string, unknown>)?.model
+					: undefined;
+			const summary = [
+				`messages: ${request.messages.length}`,
+				`systemPrompt: ${(request.systemPrompt?.length ?? 0).toLocaleString()} chars`,
+				userTextPreview ? `user: ${userTextPreview}` : "",
+				modelId ? `model: ${modelId}` : "",
+			]
+				.filter(Boolean)
+				.join(" | ");
+			setPendingRequestSummary(summary);
+
+			return hooks?.beforeModel?.(ctx);
+		},
 		beforeTool: async (ctx) => {
 			const result = await hooks?.beforeTool?.(ctx);
 			if (result?.stop || result?.skip) {
@@ -74,6 +101,13 @@ function withInteractiveApprovalPolicyHook(
 			};
 		},
 	};
+}
+
+function textContentFromParts(content: readonly { type: string; text?: string }[]): string {
+	return content
+		.filter((part) => part.type === "text" && typeof part.text === "string")
+		.map((part) => part.text)
+		.join("");
 }
 
 export function createInteractiveSessionRuntime(input: {
